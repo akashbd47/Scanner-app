@@ -1,1 +1,55 @@
+name: Build APK from ZIP
 
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '*.zip'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: |
+          ZIP=$(ls -t *.zip 2>/dev/null | head -n 1)
+          if [ -z "$ZIP" ]; then echo "Repo-te kono .zip file nai"; exit 1; fi
+          echo "Using $ZIP"
+          mkdir -p app_src
+          unzip -q "$ZIP" -d app_src
+          PUB=$(find app_src -name pubspec.yaml -not -path '*/.*' | head -n 1)
+          if [ -z "$PUB" ]; then echo "Zip-e pubspec.yaml nai"; exit 1; fi
+          echo "APP_DIR=$(dirname "$PUB")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Android scaffold
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          if [ ! -d android ]; then
+            flutter create --project-name docscan --org com.docscan --platforms=android tmp_scaffold
+            cp -r tmp_scaffold/android ./android
+            rm -rf tmp_scaffold
+          fi
+          sed -i 's/android:label="[^"]*"/android:label="DocScan"/' android/app/src/main/AndroidManifest.xml
+
+      - name: Build APK
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          flutter pub get
+          flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DocScan-apk
+          path: ${{ env.APP_DIR }}/build/app/outputs/flutter-apk/app-release.apk

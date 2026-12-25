@@ -44,10 +44,7 @@ jobs:
             cp -r tmp_scaffold/android ./android
             rm -rf tmp_scaffold
           fi
-          M=android/app/src/main/AndroidManifest.xml
-          sed -i 's/android:label="[^"]*"/android:label="DocScan"/' $M
-          grep -q 'android.permission.INTERNET' $M || \
-            sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' $M
+          python3 tool/android_setup.py
 
       - name: Disable Android lint
         run: |

@@ -11,10 +11,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Unzip project
         run: |
-          ZIP=$(ls -t *.zip 2>/dev/null | head -n 1)
+          # sobcheye sheshe upload kora zip
+          ZIP=$(for f in *.zip; do [ -f "$f" ] && echo "$(git log -1 --format=%ct -- "$f") $f"; done | sort -n | tail -n 1 | cut -d' ' -f2-)
           if [ -z "$ZIP" ]; then echo "Repo-te kono .zip file nai"; exit 1; fi
           echo "Using $ZIP"
           mkdir -p app_src
@@ -41,24 +44,37 @@ jobs:
             cp -r tmp_scaffold/android ./android
             rm -rf tmp_scaffold
           fi
-          sed -i 's/android:label="[^"]*"/android:label="DocScan"/' android/app/src/main/AndroidManifest.xml
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:label="[^"]*"/android:label="DocScan"/' $M
+          grep -q 'android.permission.INTERNET' $M || \
+            sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' $M
 
       - name: Disable Android lint
         run: |
           mkdir -p ~/.gradle/init.d
-          cat > ~/.gradle/init.d/nolint.gradle <<'EOF'
+          cat > ~/.gradle/init.d/nolint.gradle <<'EOT'
           allprojects {
             tasks.configureEach { t ->
               if (t.name.startsWith('lintVital')) { t.enabled = false }
             }
           }
-          EOF
+          EOT
 
       - name: Build APK
         working-directory: ${{ env.APP_DIR }}
         run: |
           flutter pub get
           flutter build apk --release
+
+      - name: Sign APK with permanent key
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          if [ ! -f signing/docscan.p12 ]; then echo "Zip-e signing/docscan.p12 nai"; exit 1; fi
+          export KS_PASS="$(cat signing/password.txt)"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" sign --ks signing/docscan.p12 --ks-type PKCS12 \
+            --ks-key-alias docscan --ks-pass env:KS_PASS \
+            build/app/outputs/flutter-apk/app-release.apk
 
       - uses: actions/upload-artifact@v4
         with:
